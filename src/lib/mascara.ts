@@ -158,3 +158,56 @@ export function contarIslas(m: Uint8Array, w: number, h: number): number {
   }
   return islas
 }
+
+export interface Isla {
+  x: number
+  y: number
+  w: number
+  h: number
+  area: number
+  /** Número con el que esta isla aparece en el mapa de etiquetas. */
+  etiqueta: number
+}
+
+/**
+ * Separa la máscara en pedazos conectados y devuelve los que pesan al menos
+ * `fraccionMinima` del total, de izquierda a derecha. Sirve para sacar a cada
+ * integrante de una foto de grupo ya recortada, cuando no se tocan entre sí.
+ */
+export function islas(m: Uint8Array, w: number, h: number, fraccionMinima = 0.04): { islas: Isla[]; mapa: Int32Array } {
+  const mapa = new Int32Array(m.length)
+  const todas: Isla[] = []
+  const pila: number[] = []
+  let total = 0
+  for (let s = 0; s < m.length; s++) {
+    if (!m[s] || mapa[s]) continue
+    const etiqueta = todas.length + 1
+    let x0 = w
+    let y0 = h
+    let x1 = -1
+    let y1 = -1
+    let area = 0
+    mapa[s] = etiqueta
+    pila.push(s)
+    while (pila.length) {
+      const i = pila.pop()!
+      const x = i % w
+      const y = (i - x) / w
+      area++
+      if (x < x0) x0 = x
+      if (x > x1) x1 = x
+      if (y < y0) y0 = y
+      if (y > y1) y1 = y
+      const vecinos = [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]
+      for (const v of vecinos) {
+        if (v >= 0 && v < m.length && m[v] && !mapa[v]) {
+          mapa[v] = etiqueta
+          pila.push(v)
+        }
+      }
+    }
+    total += area
+    todas.push({ x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1, area, etiqueta })
+  }
+  return { islas: todas.filter((i) => i.area >= total * fraccionMinima).sort((a, b) => a.x - b.x), mapa }
+}

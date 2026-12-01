@@ -6,14 +6,16 @@ import Biblioteca from './views/Biblioteca'
 import Buscar from './views/Buscar'
 import Estudio from './views/Estudio'
 import Hoja from './views/Hoja'
+import Lote from './views/Lote'
 import Ventas from './views/Ventas'
 
-export type Vista = 'buscar' | 'estudio' | 'hoja' | 'biblioteca' | 'ventas' | 'ajustes'
+export type Vista = 'buscar' | 'lote' | 'estudio' | 'hoja' | 'biblioteca' | 'ventas' | 'ajustes'
 
 /** Lo que el Estudio tiene abierto: una foto por recortar o un diseño guardado. */
 export type Trabajo = { tipo: 'foto'; candidata: Candidata; artista: string } | { tipo: 'recorte'; recorteId: string } | { tipo: 'diseno'; disenoId: string } | null
 
-const ICONOS: Record<Vista, React.ReactNode> = {
+type Seccion = Exclude<Vista, 'lote'>
+const ICONOS: Record<Seccion, React.ReactNode> = {
   buscar: (
     <>
       <circle cx="13" cy="13" r="8" fill="#ffd0e2" />
@@ -55,7 +57,7 @@ const ICONOS: Record<Vista, React.ReactNode> = {
     </>
   ),
 }
-const NOMBRES: Record<Vista, string> = { buscar: 'Buscar', estudio: 'Estudio', hoja: 'Hoja', biblioteca: 'Guardados', ventas: 'Ventas', ajustes: 'Ajustes' }
+const NOMBRES: Record<Seccion, string> = { buscar: 'Buscar', estudio: 'Estudio', hoja: 'Hoja', biblioteca: 'Guardados', ventas: 'Ventas', ajustes: 'Ajustes' }
 
 export default function App() {
   const [vista, setVista] = useState<Vista>('buscar')
@@ -76,8 +78,8 @@ export default function App() {
           <br />
           Studio
         </div>
-        {(Object.keys(NOMBRES) as Vista[]).map((v) => (
-          <button key={v} className="pestana" aria-current={vista === v ? 'page' : undefined} onClick={() => setVista(v)}>
+        {(Object.keys(NOMBRES) as Seccion[]).map((v) => (
+          <button key={v} className="pestana" aria-current={vista === v || (v === 'buscar' && vista === 'lote') ? 'page' : undefined} onClick={() => setVista(v)}>
             <svg viewBox="0 0 30 30" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               {ICONOS[v]}
             </svg>
@@ -87,7 +89,8 @@ export default function App() {
         ))}
       </nav>
       <main className="contenido">
-        {vista === 'buscar' && <Buscar abrir={abrir} />}
+        {vista === 'buscar' && <Buscar abrir={abrir} ir={setVista} />}
+        {vista === 'lote' && <Lote ir={setVista} />}
         {vista === 'estudio' && <Estudio trabajo={trabajo} abrir={abrir} ir={setVista} />}
         {vista === 'hoja' && <Hoja ir={setVista} />}
         {vista === 'biblioteca' && <Biblioteca abrir={abrir} ir={setVista} />}

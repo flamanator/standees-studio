@@ -5,6 +5,7 @@ App web (PWA) para hacer mini standees de foamicell en casa: busca fotos de cuer
 ## Qué hace
 
 - **Buscar**: Wikimedia Commons y Openverse sin configurar nada; opcionalmente toda la web con Google Programmable Search. Un detector de pose (MediaPipe, en el dispositivo) marca qué fotos muestran a la persona de cabeza a pies.
+- **Carga masiva**: arrastra muchas fotos o una carpeta; un detector de personas y de pose (en el dispositivo) separa las de cuerpo completo en individuales y de grupo, y las recorta en lote. En fotos de grupo puede sacar a cada integrante por separado. Con API key, Claude da una segunda revisión.
 - **Recortar**: quita el fondo en el dispositivo (ONNX Runtime Web). Opcionalmente duplica la resolución antes (ESRGAN sobre TensorFlow.js).
 - **Estudio**: standee con pestaña y base con ranura, sticker, llavero, pin o topper. Borde de color, contorno suavizado para cortar a mano, adornos y nombre en la base.
 - **Hoja**: acomoda las piezas en carta con margen de 5 mm y exporta un PDF a 300 DPI.
@@ -22,7 +23,7 @@ npm run build    # genera dist/, sitio estático
 npm test
 ```
 
-Para instalarla como app en el celular hay que publicarla con HTTPS: `dist/` se puede subir tal cual a cualquier hospedaje de sitios estáticos (Cloudflare Pages, Netlify, Vercel…) con `npm run build` como comando y `dist` como carpeta de salida.
+En computadora se instala como programa desde Chrome o Edge (icono de instalar en la barra de direcciones). Para instalarla como app en el celular hay que publicarla con HTTPS: `dist/` se puede subir tal cual a cualquier hospedaje de sitios estáticos (Cloudflare Pages, Netlify, Vercel…) con `npm run build` como comando y `dist` como carpeta de salida.
 
 ## Notas
 

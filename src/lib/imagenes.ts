@@ -1,4 +1,4 @@
-import { cajaAlfa } from './mascara'
+import { cajaAlfa, islas } from './mascara'
 import { aBlob, lienzo } from './render'
 
 const proxy = (url: string) => `https://wsrv.nl/?url=${encodeURIComponent(url)}`
@@ -68,4 +68,54 @@ export function descargar(blob: Blob, nombre: string) {
   a.download = nombre
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 4000)
+}
+
+/**
+ * Parte un recorte de grupo en un lienzo por integrante. Si las personas se tocan
+ * (o solo hay una), devuelve el recorte tal cual.
+ */
+export function separarPersonas(c: HTMLCanvasElement): HTMLCanvasElement[] {
+  // La separación se calcula sobre una copia chica: es rápida y no se parte por huecos de 1 px.
+  const f = Math.min(1, 700 / Math.max(c.width, c.height))
+  const chico = aLienzo(c, 700)
+  const rgba = chico.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, chico.width, chico.height).data
+  const m = new Uint8Array(chico.width * chico.height)
+  for (let i = 0; i < m.length; i++) m[i] = rgba[i * 4 + 3] > 40 ? 1 : 0
+  const r = islas(m, chico.width, chico.height, 0.08)
+  if (r.islas.length < 2) return [c]
+  return r.islas.map((isla) => {
+    const mascara = lienzo(chico.width, chico.height)
+    const xm = mascara.getContext('2d')!
+    const datos = xm.createImageData(chico.width, chico.height)
+    for (let i = 0; i < m.length; i++) if (r.mapa[i] === isla.etiqueta) datos.data[i * 4 + 3] = 255
+    xm.putImageData(datos, 0, 0)
+    const margen = 3
+    const x = Math.max(0, Math.floor((isla.x - margen) / f))
+    const y = Math.max(0, Math.floor((isla.y - margen) / f))
+    const w = Math.min(c.width - x, Math.ceil((isla.w + margen * 2) / f))
+    const h = Math.min(c.height - y, Math.ceil((isla.h + margen * 2) / f))
+    const out = lienzo(w, h)
+    const xo = out.getContext('2d')!
+    xo.drawImage(c, x, y, w, h, 0, 0, w, h)
+    // Se conserva solo lo que pertenece a esta persona (la máscara chica, ampliada y suavizada).
+    xo.globalCompositeOperation = 'destination-in'
+    xo.imageSmoothingQuality = 'high'
+    xo.drawImage(mascara, x * f, y * f, w * f, h * f, 0, 0, w, h)
+    return recortarAlfa(out)
+  })
+}
+
+/**
+ * Título legible a partir del nombre de un archivo descargado
+ * («230709-TWICE-Nayeon-Mina-…-documents-2.jpeg» → «TWICE Nayeon Mina …»).
+ */
+export function tituloDeArchivo(nombre: string): string {
+  const t = nombre
+    .replace(/\.\w+$/, '')
+    .replace(/\(\d+\)$/, '')
+    .replace(/[-_ ]*documents?[-_ ]*\d*$/i, '')
+    .replace(/^\d{6,8}[-_ ]*/, '')
+    .replace(/[-_]+/g, ' ')
+    .trim()
+  return /^(kpics )?image$|^img ?\d*$|^\d*$/i.test(t) ? '' : t
 }

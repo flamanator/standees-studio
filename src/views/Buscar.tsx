@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import type { Trabajo } from '../App'
+import type { Trabajo, Vista } from '../App'
 import { elegirMejores, mensajeDeError, planearBusqueda } from '../lib/ai/claude'
 import { revisarCuerpo } from '../lib/ai/pose'
 import { buscarCommons, buscarOpenverse, buscarWeb, categoriasCommons, enCategoria, esUtil, unir, type Pagina } from '../lib/buscar'
@@ -25,7 +25,7 @@ interface Fuente {
   agotada: boolean
 }
 
-export default function Buscar({ abrir }: { abrir: (t: Trabajo) => void }) {
+export default function Buscar({ abrir, ir }: { abrir: (t: Trabajo) => void; ir: (v: Vista) => void }) {
   const [texto, setTexto] = useState('')
   const [artista, setArtista] = useState('')
   const [resultados, setResultados] = useState<Candidata[]>([])
@@ -232,6 +232,9 @@ export default function Buscar({ abrir }: { abrir: (t: Trabajo) => void }) {
           <h1>¿De quién hacemos el standee?</h1>
           <p>Escribe un artista, idol, youtuber o influencer. Se muestran primero las fotos donde sale de cabeza a pies.</p>
         </div>
+        <button className="boton menta" onClick={() => ir('lote')}>
+          Carga masiva de fotos
+        </button>
       </header>
 
       <form

@@ -68,6 +68,9 @@ export async function crearDiseno(rec: Recorte): Promise<Diseno> {
     precio: 0,
     creado: Date.now(),
   }
+  // Miniatura desde el inicio: los diseños creados en lote se ven en Guardados sin abrirlos.
+  const { foamMm } = await leerAjustes()
+  d.miniatura = await lienzoABlob(vistaArmada(d, img, 300, foamMm).lienzo, 'image/png')
   await guardar('disenos', d)
   return d
 }

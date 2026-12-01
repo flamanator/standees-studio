@@ -128,3 +128,51 @@ describe('costos y colores', () => {
     expect(tintaSobre('#3a1a5a')).toBe('#ffffff')
   })
 })
+
+import { sujetos } from '../src/lib/ai/pose'
+import { tituloDeArchivo } from '../src/lib/imagenes'
+import { islas } from '../src/lib/mascara'
+
+describe('carga masiva', () => {
+  it('separa integrantes que no se tocan y descarta migajas', () => {
+    const w = 40
+    const h = 20
+    const m = new Uint8Array(w * h)
+    rect(m, w, h, 22, 2, 30, 18) // persona de la derecha
+    rect(m, w, h, 4, 2, 12, 18) // persona de la izquierda
+    rect(m, w, h, 36, 0, 37, 1) // mota suelta
+    const r = islas(m, w, h, 0.08)
+    expect(r.islas.map((i) => [i.x, i.w, i.h])).toEqual([[4, 8, 16], [22, 8, 16]])
+    expect(r.mapa[10 * w + 5]).toBe(r.islas[0].etiqueta)
+  })
+  it('personas pegadas quedan como una sola pieza', () => {
+    const w = 30
+    const m = new Uint8Array(w * 10)
+    rect(m, w, 10, 2, 1, 12, 9)
+    rect(m, w, 10, 12, 4, 20, 9)
+    expect(islas(m, w, 10).islas).toHaveLength(1)
+  })
+  it('una persona completa pero chica en el cuadro sí cuenta', () => {
+    const p: Punto[] = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, visibility: 0.9 }))
+    p[0] = { x: 0.5, y: 0.41, visibility: 1 }
+    p[27] = p[28] = { x: 0.5, y: 0.79, visibility: 0.9 }
+    expect(evaluarPose(p).completo).toBe(true)
+  })
+  it('ignora a la gente del fondo y las cajas repetidas', () => {
+    const r = sujetos(
+      [
+        { x: 300, y: 100, w: 120, h: 600 },
+        { x: 50, y: 120, w: 110, h: 560 },
+        { x: 305, y: 104, w: 118, h: 590 }, // la misma persona, detectada dos veces
+        { x: 600, y: 300, w: 30, h: 90 }, // alguien al fondo
+      ],
+      800,
+    )
+    expect(r.map((c) => c.x)).toEqual([50, 300])
+  })
+  it('saca un título legible del nombre del archivo', () => {
+    expect(tituloDeArchivo('230709-TWICE-Nayeon-Mina-READY-TO-BE-World-Tour-documents-2.jpeg')).toBe('TWICE Nayeon Mina READY TO BE World Tour')
+    expect(tituloDeArchivo('kpics-image.webp')).toBe('')
+    expect(tituloDeArchivo('IMG_1234.jpg')).toBe('')
+  })
+})

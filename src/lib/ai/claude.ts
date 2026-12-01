@@ -128,3 +128,49 @@ export async function elegirMejores(clave: string, peticion: string, candidatas:
   }
   return elegidas
 }
+
+const Revision = z.object({
+  fotos: z.array(
+    z.object({
+      numero: z.number().describe('Número de la foto, empezando en 1'),
+      personas: z.number().describe('Cuántas personas aparecen como sujeto de la foto'),
+      completas: z.number().describe('Cuántas de ellas se ven de la cabeza a los pies, sin cortes ni nada que las tape'),
+      sirve: z.boolean().describe('true si se puede recortar un buen standee de esta foto'),
+      motivo: z.string().describe('Máximo 8 palabras en español: por qué sirve o no'),
+    }),
+  ),
+})
+export interface Veredicto {
+  personas: number
+  completas: number
+  sirve: boolean
+  motivo: string
+}
+
+/**
+ * Segunda opinión sobre un lote de fotos: cuenta personas de cuerpo completo y dice si sirven
+ * para standee. No identifica a nadie; el nombre lo pone quien usa la app.
+ */
+export async function revisarLote(clave: string, fotos: { id: string; jpegBase64: string }[]): Promise<Map<string, Veredicto>> {
+  const contenido: Anthropic.Beta.BetaContentBlockParam[] = []
+  fotos.forEach((f, i) => {
+    contenido.push({ type: 'text', text: `Foto ${i + 1}` })
+    contenido.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: f.jpegBase64 } })
+  })
+  contenido.push({ type: 'text', text: `Evalúa las ${fotos.length} fotos, una entrada por foto.` })
+  const r = await pedir(
+    clave,
+    Revision,
+    'Clasificas fotos para convertirlas en standees recortados de foamicell. Para cada foto cuenta las personas que son el sujeto y cuántas se ven de cuerpo completo: ' +
+      'de la cabeza a los pies, con ambos pies dentro del cuadro, sin que el borde de la foto, otra persona o un objeto les tape una parte grande del cuerpo. ' +
+      'Una foto sirve si al menos una persona está de cuerpo completo, nítida y bien iluminada, y su silueta se puede separar del fondo. ' +
+      'No sirven: retratos, medio cuerpo, sentadas con las piernas cortadas, fotos borrosas, collages, capturas con texto encima. No identifiques a las personas ni des nombres.',
+    contenido,
+  )
+  const out = new Map<string, Veredicto>()
+  for (const v of r.fotos) {
+    const f = fotos[v.numero - 1]
+    if (f) out.set(f.id, { personas: v.personas, completas: v.completas, sirve: v.sirve, motivo: v.motivo })
+  }
+  return out
+}
