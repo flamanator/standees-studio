@@ -4,6 +4,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod'
 import { z } from 'zod'
 import { FIGURAS, FORMAS_BASE } from '../figuras'
+import { aLienzo, cargarImagen } from '../imagenes'
 import type { Candidata, DisenoBase } from '../types'
 
 const MODELO = 'claude-opus-5-5'
@@ -16,7 +17,7 @@ export function mensajeDeError(e: unknown): string {
   if (e instanceof Anthropic.AuthenticationError) return 'La API key de Anthropic no es válida. Revísala en Ajustes.'
   if (e instanceof Anthropic.RateLimitError) return 'Se alcanzó el límite de uso de la API. Espera un momento e intenta de nuevo.'
   if (e instanceof Anthropic.APIConnectionError) return 'No hubo conexión con la API de Anthropic.'
-  if (e instanceof Anthropic.APIError) return `La API respondió con un error (${e.status ?? 'sin código'}).`
+  if (e instanceof Anthropic.APIError) return `La API respondió con un error (${e.status ?? 'sin código'}): ${e.message.slice(0, 160)}`
   return e instanceof Error ? e.message : 'Error desconocido'
 }
 
@@ -95,13 +96,23 @@ const Seleccion = z.object({
 
 /** Pide al modelo que mire las miniaturas y elija las que mejor sirven para standee. */
 export async function elegirMejores(clave: string, peticion: string, candidatas: Candidata[]) {
-  const lote = candidatas.filter((c) => c.miniatura.startsWith('https://')).slice(0, 10)
-  if (lote.length < 2) return new Map<string, string>()
+  // Las miniaturas se envían como datos (no como URL): varios bancos de fotos no dejan
+  // que un servidor externo las descargue, y así la petición no depende de ellos.
+  const lote: Candidata[] = []
   const contenido: Anthropic.Beta.BetaContentBlockParam[] = []
-  lote.forEach((c, i) => {
-    contenido.push({ type: 'text', text: `Foto ${i + 1} (${c.ancho}×${c.alto} px)` })
-    contenido.push({ type: 'image', source: { type: 'url', url: c.miniatura } })
-  })
+  for (const c of candidatas.slice(0, 10)) {
+    try {
+      const chica = aLienzo(await cargarImagen(c.miniatura), 512)
+      const data = chica.toDataURL('image/jpeg', 0.8).split(',')[1]
+      if (!data) continue
+      lote.push(c)
+      contenido.push({ type: 'text', text: `Foto ${lote.length} (${c.ancho}×${c.alto} px)` })
+      contenido.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } })
+    } catch {
+      // Miniatura ilegible: se deja fuera de la selección.
+    }
+  }
+  if (lote.length < 2) return new Map<string, string>()
   contenido.push({ type: 'text', text: `Petición: ${peticion}` })
   const r = await pedir(
     clave,
