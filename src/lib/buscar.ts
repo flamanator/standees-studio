@@ -2,29 +2,62 @@ import type { Candidata } from './types'
 
 const sinEtiquetas = (s: string | undefined) => (s ?? '').replace(/<[^>]+>/g, '').trim()
 
+const esperar = (ms: number) => new Promise((ok) => setTimeout(ok, ms))
+
 async function json(url: string) {
-  const r = await fetch(url)
-  if (!r.ok) throw new Error(`${new URL(url).hostname} respondió ${r.status}`)
-  return r.json()
+  for (let intento = 0; ; intento++) {
+    // Los bancos libres limitan las ráfagas. El rechazo llega como 429 o, cuando viene sin
+    // cabeceras CORS, como un error de red: en ambos casos se espera y se reintenta.
+    const r = await fetch(url).catch(() => null)
+    if ((!r || r.status === 429) && intento < 3) {
+      await esperar(2000 * (intento + 1))
+      continue
+    }
+    if (!r) throw new Error(`${new URL(url).hostname} no respondió`)
+    if (!r.ok) throw new Error(`${new URL(url).hostname} respondió ${r.status}`)
+    return r.json()
+  }
 }
 
+export interface Pagina {
+  fotos: Candidata[]
+  /** Quedan más resultados en esta fuente. */
+  mas: boolean
+}
+export const POR_PAGINA = 50
+
+const commons = (p: Record<string, string>) => json(`https://commons.wikimedia.org/w/api.php?${new URLSearchParams({ action: 'query', format: 'json', origin: '*', ...p })}`)
+
+/**
+ * Categorías de Commons que corresponden a la persona (por ejemplo «Lisa (Thai vocalist)»).
+ * Una categoría reúne todas sus fotos, incluidas las de subcategorías por año o evento,
+ * aunque el nombre del archivo no mencione a la persona.
+ */
+export async function categoriasCommons(q: string): Promise<string[]> {
+  const d = await commons({ list: 'search', srsearch: q, srnamespace: '14', srlimit: '6' })
+  return ((d?.query?.search ?? []) as { title: string }[])
+    .map((x) => x.title.replace(/^Category:/, ''))
+    .filter((t) => !/signatures?|logos?|albums?|discograph|audio|videos? /i.test(t))
+    .slice(0, 2)
+}
+
+/** Consulta para traer todo el árbol de una categoría. */
+export const enCategoria = (categoria: string) => `deepcategory:"${categoria.replace(/"/g, '')}"`
+
 /** Wikimedia Commons: fotos con licencia libre, casi siempre en alta resolución. */
-export async function buscarCommons(q: string): Promise<Candidata[]> {
-  const p = new URLSearchParams({
-    action: 'query',
-    format: 'json',
-    origin: '*',
+export async function buscarCommons(consulta: string, pagina = 0): Promise<Pagina> {
+  const d = await commons({
     generator: 'search',
-    gsrsearch: `${q} filetype:bitmap`,
+    gsrsearch: `${consulta} filetype:bitmap fileh:>700`,
     gsrnamespace: '6',
-    gsrlimit: '40',
+    gsrlimit: String(POR_PAGINA),
+    gsroffset: String(pagina * POR_PAGINA),
     prop: 'imageinfo',
     iiprop: 'url|size|extmetadata',
     iiurlwidth: '480',
   })
-  const d = await json(`https://commons.wikimedia.org/w/api.php?${p}`)
   const paginas = Object.values(d?.query?.pages ?? {}) as any[]
-  return paginas
+  const fotos = paginas
     .filter((x) => x.imageinfo?.[0]?.thumburl)
     .sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
     .map((x) => {
@@ -46,13 +79,14 @@ export async function buscarCommons(q: string): Promise<Candidata[]> {
         },
       }
     })
+  return { fotos, mas: !!d?.continue }
 }
 
 /** Openverse: agrega Flickr y otros bancos con licencias Creative Commons. */
-export async function buscarOpenverse(q: string): Promise<Candidata[]> {
-  const p = new URLSearchParams({ q, page_size: '20', aspect_ratio: 'tall', mature: 'false' })
+export async function buscarOpenverse(q: string, pagina = 0): Promise<Pagina> {
+  const p = new URLSearchParams({ q, page_size: '20', page: String(pagina + 1), aspect_ratio: 'tall', mature: 'false' })
   const d = await json(`https://api.openverse.org/v1/images/?${p}`)
-  return (d.results ?? []).map((x: any) => ({
+  const fotos = (d.results ?? []).map((x: any) => ({
     id: `openverse-${x.id}`,
     miniatura: x.thumbnail ?? x.url,
     url: x.url,
@@ -67,14 +101,16 @@ export async function buscarOpenverse(q: string): Promise<Candidata[]> {
       licencia: `CC ${String(x.license ?? '').toUpperCase()} ${x.license_version ?? ''}`.trim(),
     },
   }))
+  // Sin cuenta, Openverse solo deja avanzar unas cuantas páginas.
+  return { fotos, mas: pagina + 1 < Math.min(d.page_count ?? 1, 10) }
 }
 
 /** Buscador web (Google Programmable Search): toda la web, requiere API key y un identificador de buscador. */
-export async function buscarWeb(q: string, clave: string, cx: string): Promise<Candidata[]> {
-  const p = new URLSearchParams({ key: clave, cx, q, searchType: 'image', imgSize: 'xlarge', num: '10', safe: 'active' })
+export async function buscarWeb(q: string, clave: string, cx: string, pagina = 0): Promise<Pagina> {
+  const p = new URLSearchParams({ key: clave, cx, q, searchType: 'image', imgSize: 'xlarge', imgType: 'photo', num: '10', start: String(pagina * 10 + 1), safe: 'active' })
   const d = await json(`https://www.googleapis.com/customsearch/v1?${p}`)
-  return (d.items ?? []).map((x: any, i: number) => ({
-    id: `web-${i}-${x.link}`,
+  const fotos = (d.items ?? []).map((x: any) => ({
+    id: `web-${x.link}`,
     miniatura: x.image?.thumbnailLink ?? x.link,
     url: x.link,
     ancho: x.image?.width ?? 0,
@@ -82,6 +118,8 @@ export async function buscarWeb(q: string, clave: string, cx: string): Promise<C
     titulo: x.title ?? '',
     fuente: { origen: 'web' as const, url: x.link, pagina: x.image?.contextLink, autor: x.displayLink ?? '', licencia: 'Derechos reservados' },
   }))
+  // La API de Google entrega como máximo 100 resultados por consulta.
+  return { fotos, mas: !!d.queries?.nextPage && pagina < 9 }
 }
 
 /** Una foto sirve como punto de partida si es vertical y tiene resolución para imprimirse. */

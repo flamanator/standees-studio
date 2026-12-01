@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import type { Trabajo } from '../App'
 import { elegirMejores, mensajeDeError, planearBusqueda } from '../lib/ai/claude'
 import { revisarCuerpo } from '../lib/ai/pose'
-import { buscarCommons, buscarOpenverse, buscarWeb, esUtil, unir } from '../lib/buscar'
+import { buscarCommons, buscarOpenverse, buscarWeb, categoriasCommons, enCategoria, esUtil, unir, type Pagina } from '../lib/buscar'
 import { leerAjustes } from '../lib/db'
 import { altoImprimibleCm, cargarImagen } from '../lib/imagenes'
 import type { Candidata } from '../lib/types'
@@ -16,6 +16,15 @@ function orden(c: Candidata) {
   return 3
 }
 
+/** Una fuente de fotos que se puede seguir pidiendo página por página. */
+interface Fuente {
+  nombre: string
+  pedir: (pagina: number) => Promise<Pagina>
+  /** Las fuentes de Commons se piden una tras otra para no saturar su servicio. */
+  enFila: boolean
+  agotada: boolean
+}
+
 export default function Buscar({ abrir }: { abrir: (t: Trabajo) => void }) {
   const [texto, setTexto] = useState('')
   const [artista, setArtista] = useState('')
@@ -25,8 +34,64 @@ export default function Buscar({ abrir }: { abrir: (t: Trabajo) => void }) {
   const [nota, setNota] = useState('')
   const [errores, setErrores] = useState<string[]>([])
   const [soloCompletas, setSoloCompletas] = useState(true)
+  const [hayMas, setHayMas] = useState(false)
+  const [cargandoMas, setCargandoMas] = useState(false)
+  const [enlace, setEnlace] = useState('')
+  const [rotas, setRotas] = useState<Set<string>>(new Set())
   const turno = useRef(0)
   const archivo = useRef<HTMLInputElement>(null)
+  const sesion = useRef<{ fuentes: Fuente[]; pagina: number; lista: Candidata[]; peticion: string; clave: string }>({ fuentes: [], pagina: 0, lista: [], peticion: '', clave: '' })
+
+  /** Pide una página a todas las fuentes que aún tienen resultados y devuelve solo las fotos nuevas. */
+  async function traerPagina(pagina: number, fallos: string[]): Promise<Candidata[]> {
+    const s = sesion.current
+    const una = async (f: Fuente) => {
+      try {
+        const r = await f.pedir(pagina)
+        f.agotada = !r.mas
+        return r.fotos
+      } catch (e) {
+        f.agotada = true
+        fallos.push(`${f.nombre}: ${e instanceof Error ? e.message : 'sin respuesta'}`)
+        return []
+      }
+    }
+    const vivas = s.fuentes.filter((f) => !f.agotada)
+    const enFila = (async () => {
+      const out: Candidata[][] = []
+      for (const f of vivas.filter((x) => x.enFila)) out.push(await una(f))
+      return out
+    })()
+    const sueltas = Promise.all(vivas.filter((x) => !x.enFila).map(una))
+    const [a, b] = await Promise.all([enFila, sueltas])
+    const vistos = new Set(s.lista.map((c) => c.url))
+    return unir([...a, ...b]).filter((c) => esUtil(c) && !vistos.has(c.url))
+  }
+
+  /** Segunda pasada, en el dispositivo: ¿se ve la persona de cabeza a pies? */
+  async function revisar(nuevas: Candidata[], mio: number) {
+    const s = sesion.current
+    const actualizar = (id: string, cambio: Partial<Candidata>) => {
+      s.lista = s.lista.map((c) => (c.id === id ? { ...c, ...cambio } : c))
+      if (mio === turno.current) setResultados(s.lista)
+    }
+    for (let i = 0; i < nuevas.length; i++) {
+      if (mio !== turno.current) return actualizar
+      setRevisando(`Revisando cuerpo completo: ${i + 1} de ${nuevas.length}`)
+      try {
+        const img = await cargarImagen(nuevas[i].miniatura)
+        actualizar(nuevas[i].id, { cuerpo: await revisarCuerpo(img) })
+      } catch (e) {
+        // Si falla la carga de una miniatura seguimos; si falla el modelo, se deja de intentar.
+        if (!(e instanceof Error && e.message.includes('cargar la imagen'))) {
+          setErrores((x) => [...x, 'No se pudo cargar el detector de cuerpo completo; se muestran todas las fotos.'])
+          break
+        }
+      }
+    }
+    setRevisando('')
+    return actualizar
+  }
 
   async function buscar(q: string) {
     q = q.trim()
@@ -38,10 +103,12 @@ export default function Buscar({ abrir }: { abrir: (t: Trabajo) => void }) {
     setErrores([])
     setNota('')
     setRevisando('')
+    setHayMas(false)
+    setRotas(new Set())
     const a = await leerAjustes()
     const fallos: string[] = []
     let libres = [q]
-    let web = [`${q} full body`]
+    let web = [`${q} full body`, `${q} 전신 HQ`]
     let nombre = q
 
     if (a.claveAnthropic) {
@@ -57,51 +124,33 @@ export default function Buscar({ abrir }: { abrir: (t: Trabajo) => void }) {
     }
     setArtista(nombre)
 
-    const tareas: Promise<Candidata[]>[] = []
-    const intentar = (p: Promise<Candidata[]>, fuente: string) =>
-      tareas.push(
-        p.catch((e) => {
-          fallos.push(`${fuente}: ${e instanceof Error ? e.message : 'sin respuesta'}`)
-          return []
-        }),
-      )
-    for (const c of libres) {
-      intentar(buscarCommons(c), 'Wikimedia Commons')
-      intentar(buscarOpenverse(c), 'Openverse')
+    // Las categorías de Commons reúnen todas las fotos de la persona, también las que no la nombran en el archivo.
+    let categorias: string[] = []
+    try {
+      categorias = await categoriasCommons(libres[0])
+    } catch {
+      // Sin categorías se sigue con la búsqueda por texto.
     }
-    if (a.claveGoogle && a.cxGoogle) for (const c of web) intentar(buscarWeb(c, a.claveGoogle, a.cxGoogle), 'Buscador web')
+    const fuentes: Fuente[] = []
+    for (const c of categorias) fuentes.push({ nombre: 'Wikimedia Commons', enFila: true, agotada: false, pedir: (p) => buscarCommons(enCategoria(c), p) })
+    for (const c of libres) {
+      fuentes.push({ nombre: 'Wikimedia Commons', enFila: true, agotada: false, pedir: (p) => buscarCommons(c, p) })
+      fuentes.push({ nombre: 'Openverse', enFila: false, agotada: false, pedir: (p) => buscarOpenverse(c, p) })
+    }
+    if (a.claveGoogle && a.cxGoogle) for (const c of web) fuentes.push({ nombre: 'Buscador web', enFila: false, agotada: false, pedir: (p) => buscarWeb(c, a.claveGoogle, a.cxGoogle, p) })
+    sesion.current = { fuentes, pagina: 0, lista: [], peticion: q, clave: a.claveAnthropic }
 
-    let lista = unir(await Promise.all(tareas)).filter(esUtil).slice(0, 60)
+    const nuevas = await traerPagina(0, fallos)
     if (mio !== turno.current) return
-    setResultados(lista)
+    sesion.current.lista = nuevas
+    setResultados(nuevas)
     setErrores([...new Set(fallos)])
+    setHayMas(fuentes.some((f) => !f.agotada))
     setEstado('listo')
 
-    // Segunda pasada, en el dispositivo: ¿se ve la persona de cabeza a pies?
-    const actualizar = (id: string, cambio: Partial<Candidata>) => {
-      lista = lista.map((c) => (c.id === id ? { ...c, ...cambio } : c))
-      if (mio === turno.current) setResultados(lista)
-    }
-    let poseDisponible = true
-    for (let i = 0; i < lista.length && poseDisponible; i++) {
-      if (mio !== turno.current) return
-      setRevisando(`Revisando cuerpo completo: ${i + 1} de ${lista.length}`)
-      const c = lista[i]
-      try {
-        const img = await cargarImagen(c.miniatura)
-        actualizar(c.id, { cuerpo: await revisarCuerpo(img) })
-      } catch (e) {
-        // Si falla la carga de una miniatura seguimos; si falla el modelo, se deja de intentar.
-        if (!(e instanceof Error && e.message.includes('cargar la imagen'))) {
-          poseDisponible = false
-          setErrores((x) => [...x, 'No se pudo cargar el detector de cuerpo completo; se muestran todas las fotos.'])
-        }
-      }
-    }
-    setRevisando('')
-
+    const actualizar = await revisar(nuevas, mio)
     if (a.claveAnthropic && mio === turno.current) {
-      const finalistas = lista.filter((c) => c.cuerpo?.completo !== false)
+      const finalistas = sesion.current.lista.filter((c) => c.cuerpo?.completo !== false)
       setRevisando('La IA está eligiendo las mejores fotos')
       try {
         const elegidas = await elegirMejores(a.claveAnthropic, q, finalistas)
@@ -113,6 +162,27 @@ export default function Buscar({ abrir }: { abrir: (t: Trabajo) => void }) {
     }
   }
 
+  async function buscarMas() {
+    const mio = turno.current
+    const s = sesion.current
+    setCargandoMas(true)
+    const fallos: string[] = []
+    const nuevas = await traerPagina(++s.pagina, fallos)
+    if (mio !== turno.current) return
+    s.lista = [...s.lista, ...nuevas]
+    setResultados(s.lista)
+    if (fallos.length) setErrores((x) => [...new Set([...x, ...fallos])])
+    setHayMas(s.fuentes.some((f) => !f.agotada))
+    setCargandoMas(false)
+    await revisar(nuevas, mio)
+  }
+
+  function abrirEnlace() {
+    const url = enlace.trim()
+    if (!/^https?:\/\//i.test(url)) return
+    abrir({ tipo: 'foto', artista: artista || texto, candidata: { id: `enlace-${Date.now()}`, miniatura: url, url, ancho: 0, alto: 0, titulo: 'Foto pegada', fuente: { origen: 'web', url, licencia: 'Derechos reservados' } } })
+  }
+
   function subir(f: File | undefined) {
     if (!f) return
     const url = URL.createObjectURL(f)
@@ -121,8 +191,8 @@ export default function Buscar({ abrir }: { abrir: (t: Trabajo) => void }) {
   }
 
   const hayRevisadas = resultados.some((c) => c.cuerpo)
-  const visibles = [...resultados].sort((a, b) => orden(a) - orden(b)).filter((c) => !soloCompletas || !hayRevisadas || c.cuerpo?.completo !== false)
-  const ocultas = resultados.length - visibles.length
+  const visibles = [...resultados].sort((a, b) => orden(a) - orden(b)).filter((c) => !rotas.has(c.id) && (!soloCompletas || !hayRevisadas || c.cuerpo?.completo !== false))
+  const ocultas = resultados.length - rotas.size - visibles.length
 
   return (
     <>
@@ -152,6 +222,26 @@ export default function Buscar({ abrir }: { abrir: (t: Trabajo) => void }) {
         </button>
         <input ref={archivo} type="file" accept="image/*" hidden onChange={(e) => subir(e.target.files?.[0])} />
       </form>
+
+      <div
+        className="calco fila"
+        style={{ marginTop: 14 }}
+        onPaste={(e) => {
+          const f = [...e.clipboardData.files].find((x) => x.type.startsWith('image/'))
+          if (f) {
+            e.preventDefault()
+            subir(f)
+          }
+        }}
+      >
+        <label className="campo" style={{ flex: '1 1 240px' }}>
+          ¿Encontraste la foto en otra página? Pega aquí el enlace de la imagen, o la imagen copiada
+          <input value={enlace} onChange={(e) => setEnlace(e.target.value)} placeholder="https://…" inputMode="url" />
+        </label>
+        <button type="button" className="boton" style={{ alignSelf: 'end' }} disabled={!/^https?:\/\//i.test(enlace.trim())} onClick={abrirEnlace}>
+          Abrir esta foto
+        </button>
+      </div>
 
       {estado === 'inicio' && (
         <div className="fichas" style={{ marginTop: 16 }}>
@@ -198,7 +288,7 @@ export default function Buscar({ abrir }: { abrir: (t: Trabajo) => void }) {
               onClick={() => abrir({ tipo: 'foto', candidata: c, artista: artista || texto })}
               title={c.elegida ?? c.titulo}
             >
-              <img src={c.miniatura} alt={c.titulo} loading="lazy" referrerPolicy="no-referrer" />
+              <img src={c.miniatura} alt={c.titulo} loading="lazy" referrerPolicy="no-referrer" onError={() => setRotas((x) => new Set(x).add(c.id))} />
               <span className="pie">
                 {c.elegida && <span className="etiqueta lila">Elegida por IA</span>}
                 {c.cuerpo && <span className={`etiqueta ${c.cuerpo.completo ? '' : 'gris'}`}>{c.cuerpo.completo ? 'Cuerpo completo' : 'Recortada'}</span>}
@@ -208,6 +298,17 @@ export default function Buscar({ abrir }: { abrir: (t: Trabajo) => void }) {
             </button>
           ))}
         </div>
+        {estado === 'listo' && hayMas && (
+          <button className="boton" style={{ justifySelf: 'center' }} disabled={cargandoMas || !!revisando} onClick={() => void buscarMas()}>
+            {cargandoMas ? 'Buscando más…' : 'Buscar más fotos'}
+          </button>
+        )}
+        {estado === 'listo' && hayRevisadas && visibles.length < 6 && !revisando && (
+          <p className="aviso">
+            Los bancos libres tienen pocas fotos de cuerpo completo de esta persona. {hayMas ? 'Prueba «Buscar más fotos», ' : 'Puedes '}
+            quitar el filtro, pegar el enlace de una foto que encuentres en otra página o activar el buscador web en Ajustes.
+          </p>
+        )}
       </div>
     </>
   )
