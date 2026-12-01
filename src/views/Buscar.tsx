@@ -216,7 +216,8 @@ export default function Buscar({ abrir }: { abrir: (t: Trabajo) => void }) {
   function subir(f: File | undefined) {
     if (!f) return
     const url = URL.createObjectURL(f)
-    const nombre = artista || texto || f.name.replace(/\.\w+$/, '')
+    // El nombre del archivo casi nunca dice quién es: si no se buscó a nadie, se pregunta al recortar.
+    const nombre = artista || texto
     abrir({ tipo: 'foto', artista: nombre, candidata: { id: `propia-${Date.now()}`, miniatura: url, url, ancho: 0, alto: 0, titulo: f.name, fuente: { origen: 'propia' } } })
   }
 

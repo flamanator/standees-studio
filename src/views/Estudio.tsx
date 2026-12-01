@@ -163,9 +163,10 @@ function Recortador({ candidata, artistaInicial, abrir, ir }: { candidata: Candi
         <div className="tapete pegado">{img ? <img src={img.src} alt={candidata.titulo} /> : <p className="suave">{error ? '' : 'Abriendo la foto…'}</p>}</div>
         <div className="calco columna">
           <label className="campo">
-            ¿Quién es?
-            <input value={artista} onChange={(e) => setArtista(e.target.value)} placeholder="Nombre artístico" />
+            ¿Quién es? Este nombre va en la base del standee
+            <input value={artista} onChange={(e) => setArtista(e.target.value)} placeholder="Nombre artístico" autoFocus={!artistaInicial} />
           </label>
+          {!artista.trim() && <p className="aviso">Escribe el nombre: la app no reconoce a las personas por su cara.</p>}
           {img && (
             <p className="suave">
               Foto de {img.naturalWidth} × {img.naturalHeight} px.
@@ -189,7 +190,7 @@ function Recortador({ candidata, artistaInicial, abrir, ir }: { candidata: Candi
               </div>
             </div>
           ) : (
-            <button className="boton principal" disabled={!img} onClick={() => void recortar()}>
+            <button className="boton principal" disabled={!img || !artista.trim()} onClick={() => void recortar()}>
               Recortar el fondo
             </button>
           )}
@@ -542,7 +543,14 @@ function Editor({ disenoId, ir }: { disenoId: string; ir: (v: Vista) => void }) 
             <h2>Datos</h2>
             <label className="campo">
               Nombre del diseño
-              <input value={d.artista} onChange={(e) => cambiar({ artista: e.target.value })} />
+              <input
+                value={d.artista}
+                onChange={(e) => {
+                  // Si la base todavía llevaba el nombre anterior, se actualiza junto con él.
+                  const igual = d.base.texto === d.artista.slice(0, 18)
+                  cambiar({ artista: e.target.value, ...(igual ? { base: { ...d.base, texto: e.target.value.slice(0, 18) } } : {}) })
+                }}
+              />
             </label>
             <p className="suave">
               Foto: {rec.fuente.origen === 'propia' ? 'subida por ti' : rec.fuente.origen}
