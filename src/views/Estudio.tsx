@@ -139,7 +139,12 @@ function Recortador({ candidata, artistaInicial, abrir, ir }: { candidata: Candi
       abrir({ tipo: 'diseno', disenoId: d.id })
     } catch (e) {
       setPaso(null)
-      setError(`No se pudo recortar: ${e instanceof Error ? e.message : 'error desconocido'}. La primera vez hace falta conexión para descargar el modelo.`)
+      const detalle = e instanceof Error ? e.message : 'error desconocido'
+      setError(
+        /dynamically imported module|Importing a module script failed/i.test(detalle)
+          ? 'Hay una versión nueva de la app. Recarga la página y vuelve a elegir la foto.'
+          : `No se pudo recortar: ${detalle}. La primera vez hace falta conexión para descargar el modelo.`,
+      )
     }
   }
 
