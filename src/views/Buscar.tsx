@@ -182,6 +182,31 @@ export default function Buscar({ abrir }: { abrir: (t: Trabajo) => void }) {
     await revisar(nuevas, mio)
   }
 
+  /** Lee el portapapeles: sirve tanto una imagen copiada como el enlace de una imagen. */
+  async function pegar() {
+    try {
+      for (const item of await navigator.clipboard.read()) {
+        const tipo = item.types.find((t) => t.startsWith('image/'))
+        if (tipo) return subir(new File([await item.getType(tipo)], 'pegada.png', { type: tipo }))
+      }
+      const t = (await navigator.clipboard.readText()).trim()
+      if (/^https?:\/\//i.test(t)) setEnlace(t)
+      else setErrores((x) => [...x, 'En el portapapeles no hay una imagen ni un enlace. Copia la imagen (o su dirección) y vuelve a intentarlo.'])
+    } catch {
+      setErrores((x) => [...x, 'El navegador no dejó leer el portapapeles. Pega con Ctrl+V o manteniendo presionado el campo del enlace.'])
+    }
+  }
+
+  const nombreBuscado = (artista || texto).trim()
+  const atajos: [string, string][] = nombreBuscado
+    ? [
+        ['Google Imágenes', `https://www.google.com/search?tbm=isch&tbs=isz:l&q=${encodeURIComponent(`${nombreBuscado} full body`)}`],
+        ['Pinterest', `https://www.pinterest.com/search/pins/?q=${encodeURIComponent(`${nombreBuscado} full body`)}`],
+        ['Kpopping', `https://www.google.com/search?tbm=isch&tbs=isz:l&q=${encodeURIComponent(`${nombreBuscado} site:kpopping.com`)}`],
+        ['Prensa coreana', `https://www.google.com/search?tbm=isch&tbs=isz:l&q=${encodeURIComponent(`${nombreBuscado} 전신 공항`)}`],
+      ]
+    : []
+
   function abrirEnlace() {
     const url = enlace.trim()
     if (!/^https?:\/\//i.test(url)) return
@@ -243,9 +268,22 @@ export default function Buscar({ abrir }: { abrir: (t: Trabajo) => void }) {
           ¿Encontraste la foto en otra página? Pega aquí el enlace de la imagen, o la imagen copiada
           <input value={enlace} onChange={(e) => setEnlace(e.target.value)} placeholder="https://…" inputMode="url" />
         </label>
-        <button type="button" className="boton" style={{ alignSelf: 'end' }} disabled={!/^https?:\/\//i.test(enlace.trim())} onClick={abrirEnlace}>
+        <button type="button" className="boton" style={{ alignSelf: 'end' }} onClick={() => void pegar()}>
+          Pegar
+        </button>
+        <button type="button" className="boton principal" style={{ alignSelf: 'end' }} disabled={!/^https?:\/\//i.test(enlace.trim())} onClick={abrirEnlace}>
           Abrir esta foto
         </button>
+        {atajos.length > 0 && (
+          <div className="fila" style={{ flexBasis: '100%' }}>
+            <span className="suave">Buscar «{nombreBuscado}» de cuerpo completo en:</span>
+            {atajos.map(([nombre, url]) => (
+              <a key={nombre} className="boton chico" href={url} target="_blank" rel="noreferrer">
+                {nombre}
+              </a>
+            ))}
+          </div>
+        )}
       </div>
 
       {estado === 'inicio' && (
@@ -281,8 +319,7 @@ export default function Buscar({ abrir }: { abrir: (t: Trabajo) => void }) {
         {estado === 'listo' && resultados.length === 0 && (
           <div className="calco vacio">
             <p>
-              No aparecieron fotos verticales de «{texto}» en los bancos libres. Prueba con el nombre real o el del grupo, sube una foto tuya, o activa el buscador web en Ajustes para buscar en toda la
-              web.
+              No aparecieron fotos verticales de «{texto}» en los bancos libres. Prueba con el nombre real o el del grupo, sube una foto tuya, o búscala con los botones de arriba y pégala aquí.
             </p>
           </div>
         )}
@@ -312,7 +349,7 @@ export default function Buscar({ abrir }: { abrir: (t: Trabajo) => void }) {
         {estado === 'listo' && hayRevisadas && visibles.length < 6 && !revisando && (
           <p className="aviso">
             Los bancos libres tienen pocas fotos de cuerpo completo de esta persona. {hayMas ? 'Prueba «Buscar más fotos», ' : 'Puedes '}
-            quitar el filtro, pegar el enlace de una foto que encuentres en otra página o activar el buscador web en Ajustes.
+            quitar el filtro o usar los botones de arriba para buscarla en Google Imágenes, Pinterest o Kpopping y pegarla aquí.
           </p>
         )}
       </div>

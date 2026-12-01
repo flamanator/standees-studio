@@ -533,3 +533,8 @@ th.num {
     transition: none !important;
   }
 }
+
+a.boton {
+  color: inherit;
+  text-decoration: none;
+}

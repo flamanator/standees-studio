@@ -71,10 +71,10 @@ export default function Ajustes() {
           {txt('claveAnthropic', 'API key de Anthropic', true, 'sk-ant-…')}
         </section>
         <section className="calco columna">
-          <h2>Buscar en toda la web (opcional)</h2>
-          <p className="suave">
-            Sin configurar se busca en Wikimedia Commons y Openverse, que solo tienen fotos con licencia libre. Para sumar resultados de toda la web, crea un buscador en Google Programmable Search con
-            «búsqueda de imágenes» activada y pega aquí su API key y su identificador.
+          <h2>Buscador de Google (solo cuentas antiguas)</h2>
+          <p className="aviso">
+            Google cerró esta API a cuentas nuevas y la apaga por completo el 1 de enero de 2027. Si tu proyecto de Google no la tenía desde antes, la prueba responderá «This project does not have the
+            access». En ese caso usa los botones de Google Imágenes, Pinterest y Kpopping de la pantalla Buscar y pega ahí la foto.
           </p>
           <div className="fila">
             {txt('claveGoogle', 'API key de Google', true)}
