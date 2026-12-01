@@ -54,7 +54,7 @@ export async function buscarCommons(consulta: string, pagina = 0): Promise<Pagin
     gsroffset: String(pagina * POR_PAGINA),
     prop: 'imageinfo',
     iiprop: 'url|size|extmetadata',
-    iiurlwidth: '480',
+    iiurlwidth: '500',
   })
   const paginas = Object.values(d?.query?.pages ?? {}) as any[]
   const fotos = paginas
