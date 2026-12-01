@@ -37,6 +37,7 @@ export default function Buscar({ abrir }: { abrir: (t: Trabajo) => void }) {
   const [hayMas, setHayMas] = useState(false)
   const [cargandoMas, setCargandoMas] = useState(false)
   const [enlace, setEnlace] = useState('')
+  const [fuentesActivas, setFuentesActivas] = useState('')
   const [rotas, setRotas] = useState<Set<string>>(new Set())
   const turno = useRef(0)
   const archivo = useRef<HTMLInputElement>(null)
@@ -137,7 +138,11 @@ export default function Buscar({ abrir }: { abrir: (t: Trabajo) => void }) {
       fuentes.push({ nombre: 'Wikimedia Commons', enFila: true, agotada: false, pedir: (p) => buscarCommons(c, p) })
       fuentes.push({ nombre: 'Openverse', enFila: false, agotada: false, pedir: (p) => buscarOpenverse(c, p) })
     }
-    if (a.claveGoogle && a.cxGoogle) for (const c of web) fuentes.push({ nombre: 'Buscador web', enFila: false, agotada: false, pedir: (p) => buscarWeb(c, a.claveGoogle, a.cxGoogle, p) })
+    const webLista = !!(a.claveGoogle && a.cxGoogle)
+    if (a.claveGoogle && !a.cxGoogle) fallos.push('Buscador web apagado: pusiste la API key de Google pero falta el identificador del buscador (cx). Complétalo en Ajustes.')
+    if (!a.claveGoogle && a.cxGoogle) fallos.push('Buscador web apagado: falta la API key de Google en Ajustes.')
+    setFuentesActivas(`Buscando en Wikimedia Commons, Openverse${webLista ? ' y toda la web (Google)' : ''}.${webLista ? '' : ' El buscador web está apagado.'}`)
+    if (webLista) for (const c of web) fuentes.push({ nombre: 'Buscador web', enFila: false, agotada: false, pedir: (p) => buscarWeb(c, a.claveGoogle, a.cxGoogle, p) })
     sesion.current = { fuentes, pagina: 0, lista: [], peticion: q, clave: a.claveAnthropic }
 
     const nuevas = await traerPagina(0, fallos)
@@ -272,6 +277,7 @@ export default function Buscar({ abrir }: { abrir: (t: Trabajo) => void }) {
             </span>
           </div>
         )}
+        {estado === 'listo' && <p className="suave">{fuentesActivas}</p>}
         {estado === 'listo' && resultados.length === 0 && (
           <div className="calco vacio">
             <p>

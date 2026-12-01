@@ -108,7 +108,10 @@ export async function buscarOpenverse(q: string, pagina = 0): Promise<Pagina> {
 /** Buscador web (Google Programmable Search): toda la web, requiere API key y un identificador de buscador. */
 export async function buscarWeb(q: string, clave: string, cx: string, pagina = 0): Promise<Pagina> {
   const p = new URLSearchParams({ key: clave, cx, q, searchType: 'image', imgSize: 'xlarge', imgType: 'photo', num: '10', start: String(pagina * 10 + 1), safe: 'active' })
-  const d = await json(`https://www.googleapis.com/customsearch/v1?${p}`)
+  // Google explica el motivo del rechazo en el cuerpo de la respuesta (API sin activar, cuota, llave inválida).
+  const r = await fetch(`https://www.googleapis.com/customsearch/v1?${p}`)
+  const d = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(d?.error?.message ?? `Google respondió ${r.status}`)
   const fotos = (d.items ?? []).map((x: any) => ({
     id: `web-${x.link}`,
     miniatura: x.image?.thumbnailLink ?? x.link,

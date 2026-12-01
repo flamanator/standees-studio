@@ -1,8 +1,20 @@
+import { useState } from 'react'
+import { buscarWeb } from '../lib/buscar'
 import { useAjustes } from '../lib/db'
 import type { Ajustes as TAjustes } from '../lib/types'
 
 export default function Ajustes() {
   const [a, set] = useAjustes()
+  const [prueba, setPrueba] = useState<{ ok: boolean; texto: string } | null>(null)
+  async function probarWeb() {
+    setPrueba({ ok: true, texto: 'Probando…' })
+    try {
+      const r = await buscarWeb('Lisa Blackpink full body', a.claveGoogle, a.cxGoogle)
+      setPrueba(r.fotos.length ? { ok: true, texto: `Funciona: Google devolvió ${r.fotos.length} fotos.` } : { ok: false, texto: 'Google respondió, pero sin fotos. Revisa que el buscador tenga activadas «Búsqueda de imágenes» y «Buscar en toda la web».' })
+    } catch (e) {
+      setPrueba({ ok: false, texto: `Google rechazó la búsqueda: ${e instanceof Error ? e.message : 'sin respuesta'}` })
+    }
+  }
   const num = (k: keyof TAjustes, etiqueta: string, paso = 1, min = 0) => (
     <label className="campo" style={{ flex: '1 1 150px' }}>
       {etiqueta}
@@ -68,6 +80,15 @@ export default function Ajustes() {
             {txt('claveGoogle', 'API key de Google', true)}
             {txt('cxGoogle', 'Identificador del buscador (cx)')}
           </div>
+          <div className="fila">
+            <button className="boton menta" disabled={!a.claveGoogle || !a.cxGoogle} onClick={() => void probarWeb()}>
+              Probar el buscador web
+            </button>
+            <span className="etiqueta" style={{ background: a.claveGoogle && a.cxGoogle ? undefined : '#ffd3d3' }}>
+              {a.claveGoogle && a.cxGoogle ? 'Activado' : !a.claveGoogle && !a.cxGoogle ? 'Apagado: faltan los dos datos' : a.claveGoogle ? 'Apagado: falta el identificador (cx)' : 'Apagado: falta la API key'}
+            </span>
+          </div>
+          {prueba && <p className={`aviso ${prueba.ok ? '' : 'error'}`}>{prueba.texto}</p>}
           <p className="suave">Las llaves se guardan sin cifrar en este navegador. Úsalas solo en tus propios dispositivos.</p>
         </section>
       </div>
