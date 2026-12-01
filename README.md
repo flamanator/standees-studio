@@ -14,6 +14,16 @@ App web (PWA) para hacer mini standees de foamicell en casa: busca fotos de cuer
 
 Todo se guarda en el navegador (IndexedDB). No hay servidor ni cuentas.
 
+## Catálogo con servidor local (opcional)
+
+`src/components/MediaCatalogModal.jsx` es un buscador en dos niveles (sets → fotos) que habla con un servidor propio en `http://localhost:3001`:
+
+- `GET /api/search?url=…` → `{ "results": [{ "title", "cover", "url" }] }`
+- `GET /api/extract?url=…` → `{ "images": ["https://…"] }`
+- `GET /api/image?url=…` (opcional) → los bytes de la imagen con cabecera `Access-Control-Allow-Origin`, para poder usarla en el lienzo.
+
+El botón «Abrir catálogo» de la pantalla Buscar aparece cuando se define la dirección de búsqueda del catálogo: `VITE_CATALOG_BASE_URL` al compilar, o la constante `BASE_CATALOG_URL` del componente. El servidor no forma parte de este repositorio.
+
 ## Uso
 
 ```bash

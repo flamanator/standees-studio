@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import type { Trabajo, Vista } from '../App'
+import MediaCatalogModal, { BASE_CATALOG_URL } from '../components/MediaCatalogModal'
 import { elegirMejores, mensajeDeError, planearBusqueda } from '../lib/ai/claude'
 import { revisarCuerpo } from '../lib/ai/pose'
 import { buscarCommons, buscarOpenverse, buscarWeb, categoriasCommons, enCategoria, esUtil, unir, type Pagina } from '../lib/buscar'
@@ -37,6 +38,7 @@ export default function Buscar({ abrir, ir }: { abrir: (t: Trabajo) => void; ir:
   const [hayMas, setHayMas] = useState(false)
   const [cargandoMas, setCargandoMas] = useState(false)
   const [enlace, setEnlace] = useState('')
+  const [catalogo, setCatalogo] = useState(false)
   const [fuentesActivas, setFuentesActivas] = useState('')
   const [rotas, setRotas] = useState<Set<string>>(new Set())
   const turno = useRef(0)
@@ -232,9 +234,29 @@ export default function Buscar({ abrir, ir }: { abrir: (t: Trabajo) => void; ir:
           <h1>¿De quién hacemos el standee?</h1>
           <p>Escribe un artista, idol, youtuber o influencer. Se muestran primero las fotos donde sale de cabeza a pies.</p>
         </div>
-        <button className="boton menta" onClick={() => ir('lote')}>
-          Carga masiva de fotos
-        </button>
+        <div className="fila">
+          {BASE_CATALOG_URL && (
+            <button className="boton" onClick={() => setCatalogo(true)}>
+              Abrir catálogo
+            </button>
+          )}
+          <button className="boton menta" onClick={() => ir('lote')}>
+            Carga masiva de fotos
+          </button>
+        </div>
+        <MediaCatalogModal
+          open={catalogo}
+          initialQuery={artista || texto}
+          onClose={() => setCatalogo(false)}
+          onSelectImage={(imageUrl, extra) => {
+            setCatalogo(false)
+            abrir({
+              tipo: 'foto',
+              artista: artista || texto,
+              candidata: { id: `catalogo-${Date.now()}`, miniatura: imageUrl, url: imageUrl, ancho: extra.width, alto: extra.height, titulo: extra.title, fuente: { origen: 'web', url: extra.originalUrl, pagina: extra.originalUrl, licencia: 'Derechos reservados' } },
+            })
+          }}
+        />
       </header>
 
       <form
