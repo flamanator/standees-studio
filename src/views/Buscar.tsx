@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import type { Trabajo, Vista } from '../App'
-import MediaCatalogModal, { BASE_CATALOG_URL } from '../components/MediaCatalogModal'
+import MediaCatalogModal from '../components/MediaCatalogModal'
 import { elegirMejores, mensajeDeError, planearBusqueda } from '../lib/ai/claude'
 import { revisarCuerpo } from '../lib/ai/pose'
 import { buscarCommons, buscarOpenverse, buscarWeb, categoriasCommons, enCategoria, esUtil, unir, type Pagina } from '../lib/buscar'
@@ -235,11 +235,9 @@ export default function Buscar({ abrir, ir }: { abrir: (t: Trabajo) => void; ir:
           <p>Escribe un artista, idol, youtuber o influencer. Se muestran primero las fotos donde sale de cabeza a pies.</p>
         </div>
         <div className="fila">
-          {BASE_CATALOG_URL && (
-            <button className="boton" onClick={() => setCatalogo(true)}>
-              Abrir catálogo
-            </button>
-          )}
+          <button className="boton" onClick={() => setCatalogo(true)}>
+            Abrir catálogo
+          </button>
           <button className="boton menta" onClick={() => ir('lote')}>
             Carga masiva de fotos
           </button>
